@@ -31,7 +31,7 @@ upside-down cube plays the ceiling lane in perfect mirror of the floor lane.
 A tight UFO drift and a fast-speed Choir of Glass finale close the level
 under a violet dawn sky.
 
-The visual language (v5 — researched from GD Creator School parallax/block
+The visual language (v6 — researched from GD Creator School parallax/block
 guides, then rebuilt and verified by rendering with the real GD UHD sprite
 atlases (`tools/render_level.py`, crops in `renders/`) and iterating on the
 PNGs): **stacked, depth-layered, anchored — no floating shapes.** Back to
@@ -46,13 +46,19 @@ along/below the ground line (group 8, Lock-to-Camera mod −0.2 so they rush
 past). Ground-anchored background layers deliberately stay world-locked:
 render QA showed X-parallax there drifts section backgrounds into flight
 corridors and breaks authored gap placement, so depth there comes from
-value layering instead. **Gameplay solids are connected block sets**
-(coloured-square family 207–213 chosen per cell from exposed neighbours —
-top / outer-corner / inner / pillar / pillar-top / plain — the standard GD
-connected-block technique): white object-channel frames on slate fill
-(channel 1027), with solid non-blending accent frames+fills (1022–1025) on
-the player-facing tip/fixture cells of stairs, platforms, ceilings,
-pillars and the end wall. Additive glow channels (1015–1018) drive only
+value layering instead. **Gameplay solids are the game's own basic
+squared block (ID 1)** — every solid cell uses the full squared hitbox,
+tinted steel-blue (channel 1029) so the white frame + black-gradient
+sprite reads as a calm framed block against the dark scenes, with solid
+non-blending accent frames (1022–1025) on the player-facing tip/fixture
+cells of stairs, platforms, ceilings, pillars and the end wall.
+(Research note: the line/corner/pillar variant sprites 2/3/6/7 are sparse
+grid tiles with transparent gaps — at 1-cell thickness they read as
+wireframe holes, verified against the raw atlases — and their hitboxes
+are edge-line segments, not full squares. The variant forms were audited
+cell-by-cell in v6 testing, then replaced by uniform squared blocks:
+every exposed face is solid by construction, and no jump-through geometry
+is used anywhere in the level.) Additive glow channels (1015–1018) drive only
 small lamps/crystals. Corridors are dressed as interiors: chain-hung
 lamps, chain-anchored mirrored crystal pylons and portholes on the back
 wall. The ground line is derived brighter than the ground body at every
@@ -68,7 +74,7 @@ teal ship → violet inverted sector → plum → violet crypt → magenta mirro
 |---|---------|------|------|-------|----------|------|
 | A | Threshold Court | Cube 1× | 16–178 | 0–17 s | Tight singles/doubles, stairs, pad over **5** spikes, platform+spike, 5-spike orb strip, wall-hop | Indigo night, cyan/amber windows, planets |
 | B | The Nave | Ship 1× tight | 178–291 | 17–28 s | 9 pillars (3–5 blocks) in a 9-block corridor, 11-col spacing; **upside-down ship** cols 218–262 (yellow/blue gravity stacks); full-height exit gate | Teal/aqua, violet inverted sector, mirrored pylons |
-| C | Rose Court + Gravity Choir | Cube 1× (+upside-down) | 308–532 | 28–51 s | Tight cube patterns, then blue-gravity **ceiling run** (single → double → **triple** ceiling spikes), yellow portals drop you back to flat ground | Plum/rose → violet |
+| C | Rose Court + Gravity Choir | Cube 1× (+upside-down) | 308–532 | 28–51 s | Tight cube patterns, then yellow-gravity **ceiling run** (single → double → **triple** ceiling spikes rode upside-down), blue portals drop you back to flat ground | Plum/rose → violet |
 | D | Gravity Crypt | Ball 1× tight | 532–633 | 51–61 s | 9 gravity flips every 10 cols in a 7-block corridor (floor/ceiling singles & doubles), ends on the floor | Deep violet crypt, lanterns |
 | E1 | **Alien Mirror** | Cube (screen-mirrored) | 642–758 | 62–73 s | Orange(45)/blue(46) mirror portals: normal forward cube course (single, double, **triple**, pad, platform, orb, wall-hop) played in a mirrored world; flipped title text; 8-col runways absorb the flip animation | Magenta nebula, acid-mint accents |
 | E2 | **Stacked Selves** | **Symmetrical dual cube** | 766–866 | 74–83 s | Dual portal (286/287): second upside-down cube on the ceiling lane; every obstacle mirrored (spikes incl. a triple, one protruding block pair); 14-col settle runway for the top icon | Acid-green sector, stacked lanes, chain lamps between lanes |
@@ -115,7 +121,7 @@ plist tail fields (`k101`, `k156`, `kI*`) are copied token-for-token from a real
 in-game 2.209 export, then channel RGBs are retuned and channels
 1015–1028 appended in the game's own entry format (1015–1018 blending
 glow, 1019 slate, 1020 far silhouette, 1021 legacy fill, 1022–1025 solid
-accents, 1026 foreground dark, 1027 block-set fill, 1028 ridge). Object IDs, trigger keys and
+accents, 1026 foreground dark, 1028 ridge, 1029 steel block tint). Object IDs, trigger keys and
 easing enums were verified against the published GD object schema
 (GD Info Explorer data, as bundled by the `gdlvl.js` project) and the GD Docs
 level resource; mirror/dual behaviour follows the GD Wiki (Portals) and the
@@ -127,12 +133,13 @@ placement is generated by `tools/generate_level.py`.
 ```bash
 python3 tools/generate_level.py   # writes AetherChoir.gdlvl + level_string.txt
 python3 tools/validate_level.py   # independent decode + audit of the written file
+python3 tools/test_gameplay.py    # hitbox-form audit + BFS physics autoplayer (240 Hz)
 python3 tools/render_level.py level_string.txt --cols 16-72,178-228,770-850,1010-1090
 ```
 
 `tools/render_level.py` renders PNG crops with the **real GD UHD sprite
 atlases** (channel tinting, blending, scale/rotation/flips, z-order) so the
-level can be visually QA'd headlessly; the v4 crops in `renders/` were
+level can be visually QA'd headlessly; the crops in `renders/` were
 produced and inspected this way. It needs a spritesheets directory
 (`GJ_GameSheet*-uhd.png/.plist`, e.g. from a `gdlvl.js` clone — game assets
 are not bundled; pass `--sheets`). Text objects, pulsing-shape animation
@@ -166,7 +173,7 @@ a third-party .gdlvl round-trip):
       cube sections is 8 columns; flight sections keep ≥3 blocks clearance
       with 10–11-column obstacle spacing; dual obstacles are mirrored pairs;
       mirror section has 8-column flat runways at both flip portals.
-- [x] Visual audit (v5, render-verified): the level was rendered with the
+- [x] Visual audit (render-verified): the level was rendered with the
       real GD sprite atlases (`tools/render_level.py`, crops in `renders/`)
       and iterated from those PNGs across multiple rounds — not from
       schematic diagrams. Bugs caught by looking at renders include: dual
@@ -174,20 +181,42 @@ a third-party .gdlvl round-trip):
       a skyline behind the UFO corridor (removed in v4); additive glow used
       as block fill blowing out (v4), block-set frames too thin/dark reading
       as wireframes and glow pools bleeding into corridors via parallax
-      (both fixed in v5). Connected block sets occupy the identical solid
-      cells as the audited v2–v4 layouts (variant IDs 207–213 only — same
-      1×1 hitboxes); foreground rocks sit at/below the ground line where
+      (fixed in v5). Foreground rocks sit at/below the ground line where
       they cannot overlap gameplay. Deterministic build: repeated runs
       produce byte-identical `.gdlvl` (sha256 verified); third-party
       `gdlvl.js` parse + `validate()` + round-trip: 0 problems.
+- [x] **Hitbox-form audit + physics simulation (v6, `tools/test_gameplay.py`):**
+      every solid was mapped to its GD hitbox form (squared / line / corner /
+      connection / pillar-top / pillar-length, per the GD Wiki form table)
+      and every exposed face checked for a matching segment. This caught
+      two real bugs in earlier builds: (1) the inverted-cube ceiling run's
+      gravity portals were **swapped** (blue-normal at entry, yellow-inverted
+      at exit — the section was impossible); now yellow-in/blue-out.
+      (2) Line/corner/pillar variant cells on ceiling-run ends lacked a
+      bottom segment (the face an inverted player rides on). Final fix:
+      all 805 solid cells use the full squared block (ID 1), so no cell can
+      be passed through from below/side and no spike core intersects a
+      solid. A BFS autoplayer at 240 ticks/s with community-measured GD
+      physics constants (jump/gravity/terminal velocity, pad/orb impulses,
+      ball gravity & flip impulse, spike hazard cores) then confirms a
+      surviving input line for **every cube stretch** (Sections A, C incl.
+      the gravity ceiling run parsed from the level's own portals, E1
+      mirror, G finale at 2×) and the **ball stretch** (D). Ship/UFO flight
+      is covered by the static clearance audit, not simulated (thrust
+      curves). The sim is a model, not the game — see caveats below.
 
 **Not verified — needs in-game playtesting in GD 2.209+ (read before publishing):**
 
 - [ ] **Beatability of the hard timings.** Triple spikes (floor, ceiling and
       fast-speed), buffered recoveries, the tightened ball flips (every
       10 cols in a 7-block corridor) and the 4-block-clearance ship/UFO
-      pillars are all built to community-standard geometry, but **this level
-      has not been played in Geometry Dash.** Verify in practice mode first.
+      pillars are built to community-standard geometry and every cube/ball
+      stretch is now verified solvable by the 240 Hz BFS physics simulation
+      in `tools/test_gameplay.py` — but the sim is an axis-separated
+      approximation (segment-thickness and ball mid-air rules modelled, not
+      measured in-engine), ship/UFO flight is only statically audited, and
+      **this level has not been played in Geometry Dash.** Verify in
+      practice mode first.
 - [ ] **Mirror portal pair behaviour** in 2.209 (orange 45 → blue 46 un-flip,
       transition length, and whether the flip-X title reads correctly).
       Practice-mode the Alien Mirror section separately before a full run.
@@ -219,6 +248,7 @@ a third-party .gdlvl round-trip):
 | `AetherChoir.gdlvl` | **The level.** Import into GD 2.209+. |
 | `tools/generate_level.py` | Deterministic generator (stdlib only) with built-in audits. |
 | `tools/validate_level.py` | Standalone validator/auditor for the shipped file. |
+| `tools/test_gameplay.py` | Hitbox-form audit + BFS physics autoplayer (240 Hz GD constants). |
 | `tools/render_level.py` | Real-sprite PNG renderer (GD UHD atlases) for visual QA. |
-| `renders/` | Atlas-rendered section crops used for the v4/v5 visual audits. |
+| `renders/` | Atlas-rendered section crops used for the visual audits (v6 current). |
 | `level_string.txt` | Decoded inner level string (k4 content). |

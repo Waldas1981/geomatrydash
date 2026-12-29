@@ -120,8 +120,8 @@ CH_SOLID_ROSE = 1023
 CH_SOLID_AMBER = 1024
 CH_SOLID_VIOLET = 1025
 CH_FG_DARK = 1026         # foreground shadow slabs
-CH_BLOCKCORE = 1027       # dark slate fill for connected block sets
 CH_RIDGE = 1028           # mountain ridge silhouette (between sky and far towers)
+CH_BLOCK = 1029           # steel-blue tint for normal squared blocks (soft frame vs stark white)
 ACCENT_SOLID = {CH_GLOW_CYAN: CH_SOLID_CYAN, CH_GLOW_ROSE: CH_SOLID_ROSE,
                 CH_GLOW_AMBER: CH_SOLID_AMBER, CH_GLOW_VIOLET: CH_SOLID_VIOLET}
 
@@ -214,8 +214,8 @@ INITIAL_CHANNELS = {
     CH_SOLID_AMBER: (232, 162, 42, 1, 0),
     CH_SOLID_VIOLET: (142, 92, 232, 1, 0),
     CH_FG_DARK: (12, 14, 32, 1, 0),
-    CH_BLOCKCORE: (82, 94, 152, 1, 0),
     CH_RIDGE: (33, 37, 90, "0.9", 0),
+    CH_BLOCK: (148, 163, 205, 1, 0),
 }
 
 def build_header():
@@ -341,61 +341,31 @@ class Builder:
                         ground=ground)
 
     def solid_set(self, cells, accent_cells=(), accent_chan=CH_GLOW_CYAN, facing="auto"):
-        """Place a connected coloured-square block set (207-213) with
-        neighbour-derived variants - the standard GD connected-block
-        technique: top / outer-corner / pillar / pillar-top / plain / inner
-        chosen per cell from exposed neighbours. Frame colour (channel 1)
-        is object-white normally, solid accent on accent_cells (player-
-        facing tips/fixtures); fill (channel 2) is always CH_BLOCKCORE."""
-        S = set(cells)
+        """Place gameplay solids as the game's own basic SQUARED block
+        (ID 1): white frame + black gradient, tinted by channel 1.
+        Normal cells use CH_BLOCK (soft steel-blue frame, dark gradient
+        fill - the game's basic block with a builder tint, less stark
+        than pure white against dark scenes); accent tip/fixture cells
+        use the solid accent twin (coloured frame, same gradient).
+
+        Why uniform ID 1 (not the line/corner/pillar variants 2/3/6/7)?
+        The variant sprites are the sparse GRID tiles: transparent gaps
+        between dark sub-squares, which read as wireframe holes at
+        1-cell thickness (verified against the raw GD atlases). ID 1 is
+        a full squared hitbox, so every exposed face (top, bottom,
+        sides) is solid by construction - no pass-through cells, no
+        clipping into ceilings - at the cost of jump-through play,
+        which this level never uses. Down-facing sets (ceilings) flip
+        Y so the dark end of the gradient faces the player riding
+        underneath."""
         acc = ACCENT_SOLID.get(accent_chan, accent_chan)
         accset = set(accent_cells)
+        fy = 1 if facing == "down" else 0
         for (c, r) in cells:
-            up = (c, r + 1) in S; dn = (c, r - 1) in S
-            lf = (c - 1, r) in S; rt = (c + 1, r) in S
-            fx = fy = 0
-            if not up and not dn and not lf and not rt:
-                oid = 207
-            elif up and dn and lf and rt:
-                oid = 211
-            elif not up and not lf and not rt and dn:
-                oid = 212
-            elif not dn and not lf and not rt and up:
-                oid, fy = 212, 1
-            elif not up and not lf and rt:
-                oid = 209
-            elif not up and not rt and lf:
-                oid, fx = 209, 1
-            elif not dn and not lf and rt:
-                oid, fy = 209, 1
-            elif not dn and not rt and lf:
-                oid, fx, fy = 209, 1, 1
-            elif not up and lf and rt and dn:
-                oid = 208
-            elif not dn and lf and rt and up:
-                oid, fy = 208, 1
-            elif not lf and not rt and up and dn:
-                oid = 213
-            elif not lf or not rt:
-                oid = 213
-            elif not up and not dn:
-                oid, fy = (208, 1) if facing == "down" else (208, 0)
-            elif not up:
-                oid = 208
-            elif not dn:
-                oid, fy = 208, 1
-            else:
-                oid = 207
-            if oid == 211:
-                props = [(21, CH_BLOCKCORE), (22, CH_BLOCKCORE)]
-            elif (c, r) in accset:
-                # accent tips/fixtures: solid accent frame+fill (bold cap)
-                props = [(21, acc), (22, acc)]
-            else:
-                props = [(21, CH_OBJECT), (22, CH_BLOCKCORE)]
-                if fx: props.append((4, 1))
-                if fy: props.append((5, 1))
-            self.put(oid, c, r, props, ground=(r == 0))
+            c1 = acc if (c, r) in accset else CH_BLOCK
+            props = [(21, c1)]
+            if fy: props.append((5, 1))
+            self.put(1, c, r, props, ground=(r == 0))
 
     def single(self, c):
         self.spikes(c, 1); self.audit.append(("cube", "single", c)); return c + 8
@@ -741,14 +711,16 @@ def build():
     c = b.single(c)                       # spike 421, free cursor 429
     assert c == 429, c
 
+    # ---------- upside-down cube run (ceiling, HARD) ----c
+
     # ---------- upside-down cube run (ceiling, HARD) ----------
     b.spikes(432, 1)                      # forces the jump through the gravity stack
-    b.portal_stack(GRAV_BLUE, 435, (1, 2, 3, 4), "grav-blue")
+    b.portal_stack(GRAV_YELLOW, 435, (1, 2, 3, 4), "grav-yellow-in")  # INVERTED gravity: fall up to the ceiling lane (blue=normal would never leave the floor)
     b.ceiling(433, 493, 8, CH_GLOW_VIOLET)
     b.spikes(454, 1, row=7, flip=True)    # ceiling single
     b.spikes(463, 2, row=7, flip=True)    # ceiling double
     b.spikes(473, 3, row=7, flip=True)    # ceiling triple
-    b.portal_stack(GRAV_YELLOW, 483, (5, 6, 7), "grav-yellow")
+    b.portal_stack(GRAV_BLUE, 483, (5, 6, 7), "grav-blue-out")  # back to normal gravity: drop to the floor
     b.audit.append(("cube-grav", "ceiling-run+triple", 435))
     c = 496                               # flat runway after gravity landing (~488)
     c = b.single(c)
@@ -1071,7 +1043,7 @@ def validate(b, header, level_string):
     expect = {
         "ship-in": 2, "ship-out": 4, "ship-grav-inv": 4, "ship-grav-norm": 4,
         "ball-in": 2, "ball-out": 2,
-        "ufo-in": 2, "ufo-out": 4, "grav-blue": 4, "grav-yellow": 3,
+        "ufo-in": 2, "ufo-out": 4, "grav-yellow-in": 4, "grav-blue-out": 3,
         "mirror-on": 2, "mirror-off": 2, "dual-on": 2, "dual-off": 2,
         "speed-fast": 2,
     }
@@ -1082,7 +1054,7 @@ def validate(b, header, level_string):
     # 5. header sanity
     if not header.startswith("kS38,"):
         problems.append("header does not start with kS38")
-    for cid in (1000, 1001, 1004, 1009, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028):
+    for cid in (1000, 1001, 1004, 1009, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1028, 1029):
         if f"_6_{cid}_" not in header and f"_6_{cid}|" not in header:
             problems.append(f"channel {cid} missing from header")
 
