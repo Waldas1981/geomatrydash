@@ -49,6 +49,7 @@ BUILTIN = {
     86: "d_cogwheel_02_001.png", 87: "d_cogwheel_03_001.png",
     1329: "secretCoin_2_01_001.png", 142: "secretCoin_01_001.png",
     207: "lightsquare_01_01_001.png", 208: "lightsquare_01_02_001.png",
+    211: "lightsquare_01_05_color_001.png",
     209: "lightsquare_01_03_001.png", 210: "lightsquare_01_04_001.png",
     212: "lightsquare_01_06_001.png", 213: "lightsquare_01_07_001.png",
     279: "d_square_01_001.png", 280: "d_square_02_001.png",
@@ -64,6 +65,9 @@ BUILTIN = {
     740: "blade_01_001.png", 741: "blade_02_001.png",
 }
 TRIGGER_IDS = {899, 901, 1006, 1007, 1049, 1268, 1346, 1520, 3600, 1931}
+LIGHTSQUARE_IDS = {207, 208, 209, 210, 211, 212, 213, 247, 248, 249, 250,
+                    252, 253, 254, 255, 256, 257, 258, 260, 261, 267, 268,
+                    269, 270, 271, 272, 274, 275}
 SHAPE_KIND = {50: "fillcircle", 51: "ring", 53: "diamond", 54: "star",
               148: "square", 149: "triangle", 150: "cross", 52: "heart"}
 
@@ -253,13 +257,42 @@ def shape_sprite(kind, px=120):
     return img
 
 
+def lock_triggers(objs):
+    """GD 2.2 parallax locks: [(trig_x, group, mod_x)] from Move triggers
+    with key141 (lock-to-camera X). Used to approximate screen positions."""
+    out = []
+    for _i, d in objs:
+        if d.get("1") == "901" and d.get("141") == "1" and "51" in d:
+            out.append((float(d.get("2", 0)), int(d["51"]),
+                        float(d.get("143", 1))))
+    return sorted(out)
+
+
 class Renderer:
-    def __init__(self, atlas, mapping, chans, triggers):
+    def __init__(self, atlas, mapping, chans, triggers, locks=()):
         self.atlas = atlas
         self.mapping = mapping
         self.chans = chans
         self.triggers = triggers
+        self.locks = locks
         self.sprite_cache = {}
+
+    def eff_x(self, d, x, cam_x):
+        """Apparent world x at camera cam_x for parallax-locked objects:
+        authored + mod*(cam_x - last trigger x passed). Static otherwise."""
+        if not self.locks:
+            return x
+        gs = d.get("57", "")
+        if not gs:
+            return x
+        best = None
+        for g in (int(v) for v in gs.split(".") if v):
+            for tx, lg, mod in self.locks:
+                if lg == g and tx <= cam_x and (best is None or tx >= best[0]):
+                    best = (tx, mod)
+        if best is None:
+            return x
+        return x + best[1] * (cam_x - best[0])
 
     def chan(self, cid):
         return self.chans.get(cid, WHITE) if cid else WHITE
@@ -277,6 +310,8 @@ class Renderer:
             detail = self.atlas.frame(root + "_color_001.png")
             if detail is not None:
                 layers.append((detail, "c2"))
+            if oid in LIGHTSQUARE_IDS and len(layers) == 2:
+                layers.reverse()  # coloured-square sets: fill under frame
             wu, hu = img.width / 4, img.height / 4
         elif oid in SHAPE_KIND:
             layers.append((shape_sprite(SHAPE_KIND[oid]), "c1"))
@@ -287,11 +322,12 @@ class Renderer:
         self.sprite_cache[oid] = result
         return result
 
-    def draw_object(self, canvas, d, x0, ytop, zoom):
+    def draw_object(self, canvas, d, x0, ytop, zoom, eff_x=None):
         oid = int(d.get("1", 0))
         if oid in TRIGGER_IDS or oid == 914:
             return
-        x, y = float(d.get("2", 0)), float(d.get("3", 0))
+        x = eff_x if eff_x is not None else float(d.get("2", 0))
+        y = float(d.get("3", 0))
         layers, wu, hu = self.layers_for(oid)
         if not layers:
             return
@@ -350,20 +386,22 @@ class Renderer:
             dr = ImageDraw.Draw(canvas)
             dr.line([(0, gy), (W, gy)], fill=line + (255,), width=max(2, int(zoom)))
         sel = []
+        cam_x = (x0 + x1) / 2
         for idx, d in objs:
             x, y = float(d.get("2", 0)), float(d.get("3", 0))
             oid = int(d.get("1", 0))
             if oid in TRIGGER_IDS or oid == 914:
                 continue
+            ex = self.eff_x(d, x, cam_x)
             # generous cull: sprite reach ~4 blocks at large scales
-            if x < x0 - 400 or x > x1 + 400 or y < ybot - 400 or y > ytop + 400:
+            if ex < x0 - 400 or ex > x1 + 400 or y < ybot - 400 or y > ytop + 400:
                 continue
             zl = int(d.get("24", 0) or 0)
             zo = int(d.get("25", 0) or 0)
-            sel.append((zl, zo, idx, d))
+            sel.append((zl, zo, idx, d, ex))
         sel.sort(key=lambda t: (t[0], t[1], t[2]))
-        for _zl, _zo, _i, d in sel:
-            self.draw_object(canvas, d, x0, ytop, zoom)
+        for _zl, _zo, _i, d, ex in sel:
+            self.draw_object(canvas, d, x0, ytop, zoom, eff_x=ex)
         return canvas.convert("RGB")
 
 
@@ -385,7 +423,7 @@ def main():
     mapping = load_mapping()
     chans, objs = parse_objects(read_level_string(args.level))
     triggers = colour_triggers(objs)
-    r = Renderer(atlas, mapping, chans, triggers)
+    r = Renderer(atlas, mapping, chans, triggers, locks=lock_triggers(objs))
     os.makedirs(args.outdir, exist_ok=True)
     for spec in args.cols.split(","):
         a, b = spec.split("-")

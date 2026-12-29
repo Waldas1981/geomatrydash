@@ -2,7 +2,7 @@
 
 **Download:** [`AetherChoir.gdlvl`](AetherChoir.gdlvl) — GD 2.209+ native level export format.
 **Difficulty intent:** Demon (hard — **not yet playtested in-game, see QA log**).
-**Length:** ~113 s of gameplay. **Objects:** 1,994.
+**Length:** ~113 s of gameplay. **Objects:** 2,040.
 **Song slot:** official track 1 is set in the file; swap in any 140 BPM Newgrounds track in the editor.
 
 > ### How to import
@@ -31,33 +31,37 @@ upside-down cube plays the ceiling lane in perfect mirror of the floor lane.
 A tight UFO drift and a fast-speed Choir of Glass finale close the level
 under a violet dawn sky.
 
-The visual language (v4 — rebuilt and **verified by rendering the level with
-the real GD UHD sprite atlases**, then iterating on PNG crops; see
-`tools/render_level.py` and `renders/`): **layered, anchored architecture,
-never random floating shapes.** Value-stepped silhouettes against brighter
-section skies: far towers (dark, ground-anchored, lit windows, chain
-beacons) → mid towers with solid-accent crystal tips → arches whose beam
-carries a chain-hung lamp → ground crystals in free gaps → dark foreground
-shadow slabs that drift ±2 cols. Corner-glow sprites pool softly behind
-the skyline; ringed planets, moons, fading clouds and stars fill the high
-sky. Gameplay solids use the classic vocabulary: black-gradient blocks and
-spikes (white object-channel outline, so shapes read on any section
-background) with solid non-blending accent caps on the player-facing tip
-cell of stairs, platforms, pillars, ceilings and the end wall — the earlier
-additive-channel fills that blew out to neon rectangles are gone (accent
-glow channels 1015–1018 now drive only small lamps/crystals; solid twins
-1022–1025 carry the caps). Corridors are dressed as a ship's interior:
-chain-hung lamps, anchored crystal pylons (floor chain + ceiling chain,
-mirrored) and dark portholes on the back wall — no floating shapes in the
-flight path, and no background skyline inside the UFO corridor. The ground
-line is derived brighter than the ground body at every palette change.
-Animated decoration (planet groups 1–4 bobbing, ship/UFO lamps group 6,
-ball lamps group 7, foreground slabs group 8) is driven by Move triggers
-only — Rotate triggers on scattered groups were removed because in GD they
-orbit objects around the trigger point. The palette is re-lit per section
-with Color triggers (indigo → teal ship → violet inverted sector → plum →
-violet crypt → magenta mirror → acid-green dual → emerald UFO → violet dawn
-finale).
+The visual language (v5 — researched from GD Creator School parallax/block
+guides, then rebuilt and verified by rendering with the real GD UHD sprite
+atlases (`tools/render_level.py`, crops in `renders/`) and iterating on the
+PNGs): **stacked, depth-layered, anchored — no floating shapes.** Back to
+front: (1) deep sky — ringed planets, moons, fading clouds, stars, with
+true GD 2.2 parallax (Lock-to-Camera Move triggers, mod 0.8, group 11);
+(2) corner-glow nebula pools behind the skyline; (3) a mountain-ridge
+layer of overlapping crystal peaks (group 13); (4) far silhouette towers
+with lit windows and chain beacons (group 12); (5) mid towers with
+crystal tips and arches carrying chain-hung lamps (group 14); (6) ground
+crystals in obstacle-free gaps; (7) gameplay; (8) foreground crystal rocks
+along/below the ground line (group 8, Lock-to-Camera mod −0.2 so they rush
+past). Ground-anchored background layers deliberately stay world-locked:
+render QA showed X-parallax there drifts section backgrounds into flight
+corridors and breaks authored gap placement, so depth there comes from
+value layering instead. **Gameplay solids are connected block sets**
+(coloured-square family 207–213 chosen per cell from exposed neighbours —
+top / outer-corner / inner / pillar / pillar-top / plain — the standard GD
+connected-block technique): white object-channel frames on slate fill
+(channel 1027), with solid non-blending accent frames+fills (1022–1025) on
+the player-facing tip/fixture cells of stairs, platforms, ceilings,
+pillars and the end wall. Additive glow channels (1015–1018) drive only
+small lamps/crystals. Corridors are dressed as interiors: chain-hung
+lamps, chain-anchored mirrored crystal pylons and portholes on the back
+wall. The ground line is derived brighter than the ground body at every
+palette change. Animation is Move triggers only (planet bob groups 1–4,
+ship/UFO lamps 6, ball lamps 7, foreground 8, parallax locks 8/11) —
+Rotate triggers on scattered groups were removed because in GD they orbit
+objects around the trigger point. Palette re-lights per section (indigo →
+teal ship → violet inverted sector → plum → violet crypt → magenta mirror
+→ acid-green dual → emerald UFO → violet dawn finale).
 ## Blueprint (by column; 1 col = 30 units, ~0.096 s at 1× speed)
 
 | # | Section | Mode | Cols | Time* | Gameplay | Look |
@@ -109,9 +113,9 @@ obj    = key,value,key,value,...   (1=id, 2=x, 3=y, 21=colour channel,
 The `kS38` header token stream (colour channels + `kA*` start settings) and the
 plist tail fields (`k101`, `k156`, `kI*`) are copied token-for-token from a real
 in-game 2.209 export, then channel RGBs are retuned and channels
-1015–1026 appended in the game's own entry format (1015–1018 blending
+1015–1028 appended in the game's own entry format (1015–1018 blending
 glow, 1019 slate, 1020 far silhouette, 1021 legacy fill, 1022–1025 solid
-accents, 1026 foreground dark). Object IDs, trigger keys and
+accents, 1026 foreground dark, 1027 block-set fill, 1028 ridge). Object IDs, trigger keys and
 easing enums were verified against the published GD object schema
 (GD Info Explorer data, as bundled by the `gdlvl.js` project) and the GD Docs
 level resource; mirror/dual behaviour follows the GD Wiki (Portals) and the
@@ -143,15 +147,18 @@ Verified programmatically (generator assertions + standalone validator +
 a third-party .gdlvl round-trip):
 
 - [x] Container decodes: outer base64url→gzip→plist, inner `k4`→gzip→level string;
-      re-encoding round-trips identical level data; `k48` == object count (1,994).
+      re-encoding round-trips identical level data; `k48` == object count (2,040).
 - [x] Every object's keys exist in its class schema (0 violations in two
       independent validators); no duplicate keys or duplicated solid objects.
 - [x] All colour channels referenced by objects/triggers are defined in `kS38`.
-- [x] Every Move trigger target group (1–4 planets, 6 ship/UFO lamps, 7 ball
-      lamps, 8 foreground slabs) exists and contains **decoration only** —
-      animated triggers can never move gameplay objects (dual lanes and
-      mirror section included: they carry no groups). No Rotate triggers are
-      emitted (they would orbit scattered décor around the trigger point).
+- [x] Every Move trigger target group (1–4 planet bob, 6 ship/UFO lamps,
+      7 ball lamps, 8 foreground rocks + lock, 11 sky parallax lock) exists
+      and contains **decoration only** — animated/parallax triggers can
+      never move gameplay objects (dual lanes and mirror section included:
+      they carry no groups). No Rotate triggers are emitted (they would
+      orbit scattered décor around the trigger point). Parallax locks touch
+      only the deep-sky layer (mod 0.8) and below-ground-line foreground
+      (mod −0.2), where drift is harmless by construction.
 - [x] Spawn runway (cols < 14) is hazard-free; portal inventory audited
       (ship-in/out stacks, inverted-ship gravity stacks, ball in/out, UFO
       in/out, mirror on/off, dual on/off, ceiling gravity stacks, fast portal).
@@ -159,19 +166,20 @@ a third-party .gdlvl round-trip):
       cube sections is 8 columns; flight sections keep ≥3 blocks clearance
       with 10–11-column obstacle spacing; dual obstacles are mirrored pairs;
       mirror section has 8-column flat runways at both flip portals.
-- [x] Visual audit (v4, render-verified): the level was rendered with the
+- [x] Visual audit (v5, render-verified): the level was rendered with the
       real GD sprite atlases (`tools/render_level.py`, crops in `renders/`)
-      and iterated from those PNGs — not from schematic diagrams. Two
-      gameplay-affecting bugs were found and fixed this way: dual floor-lane
-      spikes sat *inside* the row-0 floor blocks (now row 1, on the floor
-      surface, mirroring the ceiling lane), and a background skyline sat
-      behind the UFO flight corridor (removed; corridor dressing only).
-      Foreground slabs occupy only obstacle-free gaps (±2-col drift
-      headroom); corridor décor is chain-anchored and behind the flight
-      path (z-layer −1/−3). Gameplay pattern geometry is otherwise the
-      audited v2/v3 layout (same columns, same solid cells). Deterministic
-      build: repeated runs produce byte-identical `.gdlvl` (sha256 verified);
-      third-party `gdlvl.js` parse + `validate()` + round-trip: 0 problems.
+      and iterated from those PNGs across multiple rounds — not from
+      schematic diagrams. Bugs caught by looking at renders include: dual
+      floor spikes embedded inside the floor blocks (fixed to row 1 in v4);
+      a skyline behind the UFO corridor (removed in v4); additive glow used
+      as block fill blowing out (v4), block-set frames too thin/dark reading
+      as wireframes and glow pools bleeding into corridors via parallax
+      (both fixed in v5). Connected block sets occupy the identical solid
+      cells as the audited v2–v4 layouts (variant IDs 207–213 only — same
+      1×1 hitboxes); foreground rocks sit at/below the ground line where
+      they cannot overlap gameplay. Deterministic build: repeated runs
+      produce byte-identical `.gdlvl` (sha256 verified); third-party
+      `gdlvl.js` parse + `validate()` + round-trip: 0 problems.
 
 **Not verified — needs in-game playtesting in GD 2.209+ (read before publishing):**
 
@@ -194,13 +202,15 @@ a third-party .gdlvl round-trip):
 - [ ] Music sync: section/palette changes sit on phrase boundaries for a
       140 BPM track, but the shipped song slot (official track 1) was not
       aligned beat-by-beat. Nudge triggers in the editor to your track.
-- [ ] Performance on low-end devices (1,994 objects is moderate; pulsing/
+- [ ] Performance on low-end devices (2,040 objects is moderate; pulsing/
       glow decoration is the main cost).
 - [ ] Screenshot every section in-game at play zoom and compare against
       `renders/` (atlas renders approximate GD: pulsing animation, text and
-      camera framing differ). True Follow-trigger parallax for the far layer
-      is the recommended editor enhancement; static layered silhouettes
-      ship now.
+      camera framing differ; the renderer simulates parallax shifts for the
+      sky/foreground lock groups only). Verify the Lock-to-Camera parallax
+      (duration −1, re-fired per section) behaves per-layer in practice
+      mode; if drift looks wrong, delete the group-8/11 lock triggers at
+      cols 26/318/662/1032 in the editor — everything else is unaffected.
 
 ## File map
 
@@ -210,5 +220,5 @@ a third-party .gdlvl round-trip):
 | `tools/generate_level.py` | Deterministic generator (stdlib only) with built-in audits. |
 | `tools/validate_level.py` | Standalone validator/auditor for the shipped file. |
 | `tools/render_level.py` | Real-sprite PNG renderer (GD UHD atlases) for visual QA. |
-| `renders/` | Atlas-rendered section crops used for the v4 visual audit. |
+| `renders/` | Atlas-rendered section crops used for the v4/v5 visual audits. |
 | `level_string.txt` | Decoded inner level string (k4 content). |

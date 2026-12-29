@@ -120,6 +120,8 @@ CH_SOLID_ROSE = 1023
 CH_SOLID_AMBER = 1024
 CH_SOLID_VIOLET = 1025
 CH_FG_DARK = 1026         # foreground shadow slabs
+CH_BLOCKCORE = 1027       # dark slate fill for connected block sets
+CH_RIDGE = 1028           # mountain ridge silhouette (between sky and far towers)
 ACCENT_SOLID = {CH_GLOW_CYAN: CH_SOLID_CYAN, CH_GLOW_ROSE: CH_SOLID_ROSE,
                 CH_GLOW_AMBER: CH_SOLID_AMBER, CH_GLOW_VIOLET: CH_SOLID_VIOLET}
 
@@ -212,6 +214,8 @@ INITIAL_CHANNELS = {
     CH_SOLID_AMBER: (232, 162, 42, 1, 0),
     CH_SOLID_VIOLET: (142, 92, 232, 1, 0),
     CH_FG_DARK: (12, 14, 32, 1, 0),
+    CH_BLOCKCORE: (82, 94, 152, 1, 0),
+    CH_RIDGE: (33, 37, 90, "0.9", 0),
 }
 
 def build_header():
@@ -326,9 +330,7 @@ class Builder:
         self.audit.append(("spike-row", "x%d" % n, col))
 
     def block(self, col, row, chan=None):
-        # classic black-gradient gameplay block (white object-channel outline
-        # reads on any section background; interior gradient adds depth)
-        return self.put(BLOCK, col, row, [(21, CH_OBJECT)], ground=(row == 0))
+        self.solid_set([(col, row)])
 
     def block_cap(self, col, row, accent, ground=False):
         # player-facing tip cell: solid-accent coloured square (both colour
@@ -337,6 +339,63 @@ class Builder:
         s = ACCENT_SOLID.get(accent, accent)
         return self.put(COLORED_SQUARE, col, row, [(21, s), (22, s)],
                         ground=ground)
+
+    def solid_set(self, cells, accent_cells=(), accent_chan=CH_GLOW_CYAN, facing="auto"):
+        """Place a connected coloured-square block set (207-213) with
+        neighbour-derived variants - the standard GD connected-block
+        technique: top / outer-corner / pillar / pillar-top / plain / inner
+        chosen per cell from exposed neighbours. Frame colour (channel 1)
+        is object-white normally, solid accent on accent_cells (player-
+        facing tips/fixtures); fill (channel 2) is always CH_BLOCKCORE."""
+        S = set(cells)
+        acc = ACCENT_SOLID.get(accent_chan, accent_chan)
+        accset = set(accent_cells)
+        for (c, r) in cells:
+            up = (c, r + 1) in S; dn = (c, r - 1) in S
+            lf = (c - 1, r) in S; rt = (c + 1, r) in S
+            fx = fy = 0
+            if not up and not dn and not lf and not rt:
+                oid = 207
+            elif up and dn and lf and rt:
+                oid = 211
+            elif not up and not lf and not rt and dn:
+                oid = 212
+            elif not dn and not lf and not rt and up:
+                oid, fy = 212, 1
+            elif not up and not lf and rt:
+                oid = 209
+            elif not up and not rt and lf:
+                oid, fx = 209, 1
+            elif not dn and not lf and rt:
+                oid, fy = 209, 1
+            elif not dn and not rt and lf:
+                oid, fx, fy = 209, 1, 1
+            elif not up and lf and rt and dn:
+                oid = 208
+            elif not dn and lf and rt and up:
+                oid, fy = 208, 1
+            elif not lf and not rt and up and dn:
+                oid = 213
+            elif not lf or not rt:
+                oid = 213
+            elif not up and not dn:
+                oid, fy = (208, 1) if facing == "down" else (208, 0)
+            elif not up:
+                oid = 208
+            elif not dn:
+                oid, fy = 208, 1
+            else:
+                oid = 207
+            if oid == 211:
+                props = [(21, CH_BLOCKCORE), (22, CH_BLOCKCORE)]
+            elif (c, r) in accset:
+                # accent tips/fixtures: solid accent frame+fill (bold cap)
+                props = [(21, acc), (22, acc)]
+            else:
+                props = [(21, CH_OBJECT), (22, CH_BLOCKCORE)]
+                if fx: props.append((4, 1))
+                if fy: props.append((5, 1))
+            self.put(oid, c, r, props, ground=(r == 0))
 
     def single(self, c):
         self.spikes(c, 1); self.audit.append(("cube", "single", c)); return c + 8
@@ -348,23 +407,20 @@ class Builder:
         self.spikes(c, 3); self.audit.append(("cube", "triple", c)); return c + 11
 
     def stairs(self, c, chan, ret=23):
+        cells, tops = [], set()
         for i in range(3):
             for x in range(3):
                 for h in range(i + 1):
+                    cells.append((c + 5 * i + x, h))
                     if h == i:
-                        self.block_cap(c + 5 * i + x, h, chan, ground=(h == 0))
-                    else:
-                        self.put(BLOCK, c + 5 * i + x, h, [(21, CH_OBJECT)],
-                                 ground=(h == 0))
+                        tops.add((c + 5 * i + x, h))
+        self.solid_set(cells, tops, chan)
         self.audit.append(("cube", "stairs3", c)); return c + ret
 
     def platform_spike(self, c, chan):
-        for x in range(9):
-            if x in (0, 8):  # accent end caps; body stays black-gradient
-                self.block_cap(c + x, 0, chan, ground=True)
-            else:
-                self.put(BLOCK, c + x, 0, [(21, CH_OBJECT)], ground=True)
-        self.put(SPIKE, c + 5, 1)
+        cells = [(c + x, 0) for x in range(9)]
+        self.solid_set(cells, {(c, 0), (c + 8, 0)}, chan, facing="up")
+        self.put(SPIKE, c + 5, 1, [(21, CH_OBJECT)])
         self.audit.append(("cube", "platform+spike", c)); return c + 16
 
     def pad_jump(self, c):
@@ -407,6 +463,16 @@ class Builder:
         p += [(10, dur), (30, easing)]
         self.add(MOVE_TRIGGER, X(col), Y(6), p, styled=False)
 
+    def lock_trigger(self, col, group, modx, mody=0):
+        """GD 2.2 parallax: Move trigger with Lock to Camera X/Y and a
+        modifier (schema keys 141/142 lock, 143/144 mod). Duration -1 =
+        follow permanently (re-fired per section start to bound drift)."""
+        p = [(51, group), (141, 1), (143, modx)]
+        if mody:
+            p += [(142, 1), (144, mody)]
+        p.append((10, -1))
+        self.add(MOVE_TRIGGER, X(col), Y(6), p, styled=False)
+
     def rotate_trigger(self, col, group, degrees=45, dur=3.0):
         self.add(ROTATE_TRIGGER, X(col), Y(6),
                  [(51, group), (68, degrees), (10, dur), (30, 1)], styled=False)
@@ -440,13 +506,11 @@ class Builder:
                   zlayer=-1, zorder=3)
 
     def ceiling(self, c0, c1, row, chan, fixture_every=6):
-        for c in range(c0, c1 + 1):
-            if (c - c0) % fixture_every == 0:
-                self.block_cap(c, row, chan)
-            else:
-                self.put(BLOCK, c, row, [(21, CH_OBJECT)])
-            if row == 0:
-                self.occupied_ground.add(c)
+        cells = [(c, row) for c in range(c0, c1 + 1)]
+        fixtures = {(c, row) for c in range(c0, c1 + 1)
+                    if (c - c0) % fixture_every == 0}
+        self.solid_set(cells, fixtures, chan,
+                       facing=("up" if row == 0 else "down"))
 
     # ---- decorative systems -------------------------------------------------
     def skyline(self, c0, c1, accent, accent2):
@@ -467,69 +531,77 @@ class Builder:
             # one corner-glow sprite per pool: bright corner at the ground
             # line (hidden behind towers), fading up into the sky - no
             # hard edges, no quadrant seams
+            # (pools are world-locked: parallax drift would bleed their
+            # hard bottom edge into flight corridors, as renders showed)
             self.deco(GRAD_SMALL_CORNER, c, 2.2, chan=ch, scalex=26, scaley=15,
                       flipx=(j % 2 == 1), zlayer=-5, zorder=1)
         # RINGED PLANETS + moons, high and sparse (top edge anchor zone)
         for j, c in enumerate(range(c0 + 30, c1, 95)):
             py = 13.5 - (j % 2)
-            pg = (1 + ((c // 95) % 4),)  # planet assemblies bob gently (groups 1-4)
+            pg = (1 + ((c // 95) % 4), 11)  # bob groups 1-4 + sky parallax 11
             self.deco(DISC, c, py, chan=CH_SLATE, scale=3.0, groups=pg, zlayer=-4, zorder=1)
             self.deco(RING_DISC, c, py, chan=solid2, scalex=5.0, scaley=1.15,
                       rot=-12, groups=pg, zlayer=-4, zorder=2)
             self.deco(DISC, c + 14, py + 1.5, chan=CH_BGFAR, scale=0.9,
                       groups=pg, zlayer=-4, zorder=1)
         # FADING CLOUDS: dark soft silhouettes along the top edge
-        for j, c in enumerate(range(c0 + 16, c1, 38)):
+        for j, c in enumerate(range(c0 + 16, c1, 52)):
             self.deco(CLOUD_LARGE if j % 2 else CLOUD_MED, c,
                       13.2 + (j % 3) * 0.6, chan=CH_BGFAR, scale=2.4,
-                      zlayer=-4, zorder=1)
+                      groups=(11,), zlayer=-4, zorder=1)
         # DISTANT MOONS: small dark discs scattered in the high sky
-        for j, c in enumerate(range(c0 + 12, c1, 37)):
+        for j, c in enumerate(range(c0 + 12, c1, 55)):
             if j % 4 == 1:
                 continue
             self.deco(DISC, c, 11.5 + (j % 3) * 0.8, chan=CH_BGFAR,
-                      scale=0.8 + (j % 3) * 0.3, zlayer=-4, zorder=1)
+                      scale=0.8 + (j % 3) * 0.3, groups=(11,), zlayer=-4, zorder=1)
+        # MOUNTAIN RIDGE (group 13): overlapping crystal peaks anchored on
+        # the ground line, value between sky and far towers
+        for j, c in enumerate(range(c0 + 6, c1, 24)):
+            sy = [6.5, 4.5, 8.0, 5.5][j % 4]
+            self.deco(PULSE_TRI, c, sy / 2 - 0.5, chan=CH_RIDGE, scalex=13,
+                      scaley=sy, groups=(13,), zlayer=-4, zorder=1)
         # FAR SILHOUETTE towers: anchored rows on the ground line, lit
         # windows, chain antenna beacons on alternating towers
-        heights = [6, 9, 7, 11, 8, 10]
-        for idx, c in enumerate(range(c0 + 2, c1 - 3, 13)):
+        heights = [7, 11, 9, 13, 10, 12]
+        for idx, c in enumerate(range(c0 + 2, c1 - 3, 16)):
             h = heights[idx % len(heights)]
-            w = 4 + (idx % 2)
+            w = 5 + (idx % 2) * 2
             cx = c + w / 2
             self.deco(PULSE_SQUARE, cx, h / 2 - 0.5, chan=CH_BGFAR,
-                      scalex=w, scaley=h, zlayer=-4, zorder=2)
-            for wy in (1.5, 3.5, 5.5):
+                      scalex=w, scaley=h, groups=(12,), zlayer=-4, zorder=2)
+            for wy in (1.5, 3.5, 5.5, 7.5):
                 if wy < h - 0.5 and (idx + int(wy)) % 2 == 0:
                     self.deco(PULSE_SQUARE, cx, wy, chan=accent2, scale=0.32,
-                              zlayer=-3, zorder=2)
+                              groups=(12,), zlayer=-3, zorder=2)
             if idx % 2 == 0:
                 self.deco(CHAIN_TALL, cx, h + 1.1, chan=CH_OBJECT, scalex=0.8,
-                          scaley=1.1, zlayer=-3, zorder=2)
+                          scaley=1.1, groups=(12,), zlayer=-3, zorder=2)
                 self.deco(PULSE_DIAMOND, cx, h + 2.1, chan=accent, scale=0.5,
-                          zlayer=-3, zorder=3)
+                          groups=(12,), zlayer=-3, zorder=3)
         # MID towers: narrower, solid slate, crystal tip + lit window
         for j, c in enumerate(range(c0 + 9, c1, 29)):
             h = [5, 7, 6, 8][j % 4]
             self.deco(PULSE_SQUARE, c + 1, h / 2 - 0.5, chan=CH_SLATE,
-                      scalex=2, scaley=h, zlayer=-2, zorder=1)
+                      scalex=2, scaley=h, groups=(14,), zlayer=-2, zorder=1)
             self.deco(PULSE_DIAMOND, c + 1, h + 0.3, chan=solid, scale=0.85,
-                      rot=90, zlayer=-2, zorder=2)
+                      rot=90, groups=(14,), zlayer=-2, zorder=2)
             self.deco(PULSE_SQUARE, c + 1, h - 1, chan=accent2, scale=0.3,
-                      zlayer=-2, zorder=2)
+                      groups=(14,), zlayer=-2, zorder=2)
         # ARCHES: grounded pillars + connecting beam + chain-hung lamp
         for c in range(c0 + 22, c1 - 12, 58):
             self.deco(PULSE_SQUARE, c, 3, chan=CH_SLATE, scalex=1.2, scaley=7,
-                      zlayer=-2, zorder=1)
+                      groups=(14,), zlayer=-2, zorder=1)
             self.deco(PULSE_SQUARE, c + 11, 3, chan=CH_SLATE, scalex=1.2,
-                      scaley=7, zlayer=-2, zorder=1)
+                      scaley=7, groups=(14,), zlayer=-2, zorder=1)
             self.deco(PULSE_SQUARE, c + 5.5, 6.8, chan=CH_SLATE, scalex=13,
-                      scaley=1, zlayer=-2, zorder=1)
+                      scaley=1, groups=(14,), zlayer=-2, zorder=1)
             self.deco(CHAIN_TALL, c + 5.5, 5.2, chan=CH_OBJECT, scalex=0.8,
-                      scaley=1.3, zlayer=-2, zorder=2)
+                      scaley=1.3, groups=(14,), zlayer=-2, zorder=2)
             self.deco(PULSE_DIAMOND, c + 5.5, 3.9, chan=accent, scale=0.85,
-                      zlayer=-2, zorder=3)
+                      groups=(14,), zlayer=-2, zorder=3)
             self.deco(PULSE_FILL, c + 5.5, 3.9, chan=accent2, scale=0.35,
-                      zlayer=-2, zorder=4)
+                      groups=(14,), zlayer=-2, zorder=4)
         # GROUND CRYSTALS in free gaps (anchored, half-buried diamonds)
         for j, c in enumerate(range(c0 + 5, c1, 11)):
             if any((c + k) in self.occupied_ground for k in (-1, 0, 1)):
@@ -539,18 +611,21 @@ class Builder:
             if j % 3 == 0:
                 self.deco(PULSE_DIAMOND, c, 0.9, chan=solid2, scale=0.4,
                           rot=90, zlayer=-1, zorder=2)
-        # FOREGROUND shadow slabs (group 8, oscillates via Move triggers);
-        # only in free gaps with drift headroom - can never cover gameplay
-        for c in range(c0 + 14, c1, 42):
-            if any((c + k) in self.occupied_ground for k in (-2, -1, 0, 1, 2)):
-                continue
-            self.deco(PULSE_SQUARE, c, 0.25, chan=CH_FG_DARK, scalex=3,
-                      scaley=0.5, groups=(8,), zlayer=0, zorder=3)
+        # FOREGROUND rocks (group 8): dark crystal teeth BELOW the ground
+        # line in front (z 2) - parallax rushes them past safely because
+        # they can never overlap gameplay (all geometry is at y >= 0)
+        for j, c in enumerate(range(c0 + 4, c1, 18)):
+            if j % 3 == 2:
+                self.deco(DISC, c, -2.3, chan=CH_FG_DARK, scale=1.9,
+                          groups=(8,), zlayer=2, zorder=1)
+            else:
+                self.deco(PULSE_TRI, c, -1.2, chan=CH_FG_DARK, scalex=4,
+                          scaley=3, groups=(8,), zlayer=2, zorder=1)
         # STARS along the top edge (white, sparse accent)
         for j, c in enumerate(range(c0 + 4, c1, 9)):
             ch = accent if j % 4 == 0 else CH_OBJECT
             self.deco(PULSE_STAR, c, 13 + (j % 3), chan=ch, scale=0.32,
-                      zlayer=-4, zorder=3)
+                      groups=(11,), zlayer=-4, zorder=3)
 
 
     def ground_sparkles(self, c0, c1, chan):
@@ -599,23 +674,16 @@ def build():
     b = Builder()
 
     def pillar(col, side, h, ceil_row, chan):
-        """Ship/UFO corridor pillar. side F=floor, C=hanging from ceiling row.
-        Body = black-gradient blocks (white object outline); the player-facing
-        tip cell is a solid-accent coloured square cap."""
+        """Ship/UFO corridor pillar as a 1-wide connected block set:
+        pillar-top variant (212) with solid-accent frame on the
+        player-facing tip, pillar variant (213) body. Same solid cells."""
         if side == "F":
-            for r in range(h):
-                if r == h - 1:
-                    b.block_cap(col, r, chan, ground=(r == 0))
-                else:
-                    b.put(BLOCK, col, r, [(21, CH_OBJECT)], ground=(r == 0))
+            cells = [(col, r) for r in range(h)]
+            b.solid_set(cells, {(col, h - 1)}, chan, facing="up")
         else:
-            for r in range(ceil_row - h, ceil_row):
-                if r == ceil_row - h:
-                    b.block_cap(col, r, chan)
-                else:
-                    b.put(BLOCK, col, r, [(21, CH_OBJECT)])
+            cells = [(col, r) for r in range(ceil_row - h, ceil_row)]
+            b.solid_set(cells, {(col, ceil_row - h)}, chan, facing="down")
         b.audit.append(("ship/ufo", "%s%d" % (side, h), col))
-
 
     # ---------- SECTION A: Threshold Court (cube, normal, HARD) ----------
     c = 16
@@ -812,11 +880,8 @@ def build():
     b.audit.append(("finale", "end", f))
     b.put(SECRET_COIN, 1069, 4, [(12, 3)])  # on the finale pad arc (pad col 1064)
     end_wall = f + 8
-    for r in range(6):
-        if r == 5:
-            b.block_cap(end_wall, r, CH_GLOW_AMBER, ground=False)
-        else:
-            b.put(BLOCK, end_wall, r, [(21, CH_OBJECT)], ground=(r == 0))
+    b.solid_set([(end_wall, r) for r in range(6)], {(end_wall, 5)},
+                CH_GLOW_AMBER, facing="up")
     b.add(END_TRIGGER, X(end_wall - 6), Y(6), [], styled=False)
     b.deco(PULSE_DIAMOND, end_wall, 6.6, chan=CH_SOLID_AMBER, scale=1.3, rot=90, zlayer=-1, zorder=1)
 
@@ -905,6 +970,16 @@ def build():
     b.palette(1200, (100, 58, 140), (40, 26, 72), dur=2.0)
 
     # ---------- animated decoration triggers (decor-only groups) ----------
+    # GD 2.2 parallax locks ONLY where horizontal drift is harmless:
+    # deep-sky layer 11 (Lock Camera X+Y, mod 0.8) and foreground rocks
+    # group 8 (below the ground line, mod -0.2). Ground-anchored layers
+    # (far 12 / ridge 13 / mid 14) stay world-locked: X-parallax there
+    # would drift section backgrounds into flight corridors and break
+    # the authored gap placement of ground crystals. Re-fired at each
+    # skyline section start to bound cumulative drift.
+    for col in (26, 318, 662, 1032):
+        b.lock_trigger(col, 11, 0.8, 0.8)
+        b.lock_trigger(col, 8, -0.2)
     present = {g for ent in b.objs for g in groups_of(ent)}
     step = 0
     for col in range(30, 1210, 55):
@@ -1007,7 +1082,7 @@ def validate(b, header, level_string):
     # 5. header sanity
     if not header.startswith("kS38,"):
         problems.append("header does not start with kS38")
-    for cid in (1000, 1001, 1004, 1009, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026):
+    for cid in (1000, 1001, 1004, 1009, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1027, 1028):
         if f"_6_{cid}_" not in header and f"_6_{cid}|" not in header:
             problems.append(f"channel {cid} missing from header")
 
