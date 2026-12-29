@@ -225,16 +225,19 @@ def shape_sprite(kind, px=120):
     img = Image.new("RGBA", (px, px), (0, 0, 0, 0))
     dr = ImageDraw.Draw(img)
     c = px / 2
+    # shapes are drawn FULL-BLEED (v7 fix): the old inset versions made
+    # scaled shapes shrink toward centre in renders (tower caps looked
+    # detached) - a renderer artifact, not level data.
     if kind == "fillcircle":
-        dr.ellipse([8, 8, px - 8, px - 8], fill=(255, 255, 255, 255))
+        dr.ellipse([1, 1, px - 2, px - 2], fill=(255, 255, 255, 255))
     elif kind == "ring":
-        dr.ellipse([8, 8, px - 8, px - 8], outline=(255, 255, 255, 255), width=9)
+        dr.ellipse([3, 3, px - 4, px - 4], outline=(255, 255, 255, 255), width=6)
     elif kind == "diamond":
         dr.polygon([(c, 6), (px - 6, c), (c, px - 6), (6, c)], fill=(255, 255, 255, 255))
     elif kind == "square":
-        dr.rectangle([10, 10, px - 10, px - 10], fill=(255, 255, 255, 255))
+        dr.rectangle([0, 0, px - 1, px - 1], fill=(255, 255, 255, 255))
     elif kind == "triangle":
-        dr.polygon([(c, 8), (px - 8, px - 12), (8, px - 12)], fill=(255, 255, 255, 255))
+        dr.polygon([(c, 2), (px - 2, px - 2), (2, px - 2)], fill=(255, 255, 255, 255))
     elif kind == "cross":
         t, m = 14, 24
         dr.polygon([(m, t), (px - m, t), (px - m, m), (px - t, m), (px - t, px - m),

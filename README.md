@@ -2,7 +2,7 @@
 
 **Download:** [`AetherChoir.gdlvl`](AetherChoir.gdlvl) — GD 2.209+ native level export format.
 **Difficulty intent:** Demon (hard — **not yet playtested in-game, see QA log**).
-**Length:** ~113 s of gameplay. **Objects:** 2,040.
+**Length:** ~113 s of gameplay. **Objects:** 3,231.
 **Song slot:** official track 1 is set in the file; swap in any 140 BPM Newgrounds track in the editor.
 
 > ### How to import
@@ -31,10 +31,12 @@ upside-down cube plays the ceiling lane in perfect mirror of the floor lane.
 A tight UFO drift and a fast-speed Choir of Glass finale close the level
 under a violet dawn sky.
 
-The visual language (v6 — researched from GD Creator School parallax/block
-guides, then rebuilt and verified by rendering with the real GD UHD sprite
-atlases (`tools/render_level.py`, crops in `renders/`) and iterating on the
-PNGs): **stacked, depth-layered, anchored — no floating shapes.** Back to
+The visual language (v7 — rebuilt from YouTube glow/deco tutorials
+(iLogistics' "Glow Styled Demon Level" series, read via transcripts) plus
+the GD Creator School detail/gradient/background guides, then verified by
+rendering with the real GD UHD sprite atlases (`tools/render_level.py`,
+crops in `renders/`) and iterating on the PNGs): **stacked, depth-layered,
+anchored — no floating shapes.** Back to
 front: (1) deep sky — ringed planets, moons, fading clouds, stars, with
 true GD 2.2 parallax (Lock-to-Camera Move triggers, mod 0.8, group 11);
 (2) corner-glow nebula pools behind the skyline; (3) a mountain-ridge
@@ -59,11 +61,24 @@ are edge-line segments, not full squares. The variant forms were audited
 cell-by-cell in v6 testing, then replaced by uniform squared blocks:
 every exposed face is solid by construction, and no jump-through geometry
 is used anywhere in the level.) Additive glow channels (1015–1018) drive only
-small lamps/crystals. Corridors are dressed as interiors: chain-hung
-lamps, chain-anchored mirrored crystal pylons and portholes on the back
-wall. The ground line is derived brighter than the ground body at every
-palette change. Animation is Move triggers only (planet bob groups 1–4,
-ship/UFO lamps 6, ball lamps 7, foreground 8, parallax locks 8/11) —
+small lamps/crystals. **Detail pass (v7, from the tutorials):** every lamp
+is now a glow-orb lantern — short anchored stub + hot solid core disc +
+additive halo — replacing the old chain-hung diamond shapes (chains and
+rotated-diamond primitives were the main "connected/cartoony" read).
+Skyline towers are layered structures (3D offset silhouette, recessed
+front panel, lit window grids, stepped caps, antenna beacons, base AO
+pools) instead of flat slabs; flight corridors get paneled back walls
+(seams, steel rivets, junction shadow strips) behind the flight path;
+the backdrop adds huge low-contrast custom-background masses (channel
+1030, palette-derived per section); ground gaps get tutorial-style
+subordinate filler (low dark triangles, steel speckles, rare crystals);
+planets gain crescent shading via sky-colour masking discs, and flight
+pillars get faint additive halo outlines. The four glow channels breathe
+via gentle beat pulses (+20%/−18% around the section base, rotating one
+channel at a time). The ground line is derived brighter than the ground
+body at every palette change. Animation is Move triggers only (planet
+bob groups 1–4, foreground 8, parallax locks 8/11) plus the colour
+pulses — the old lamp bob groups 6/7 were retired with the lamp redesign:
 Rotate triggers on scattered groups were removed because in GD they orbit
 objects around the trigger point. Palette re-lights per section (indigo →
 teal ship → violet inverted sector → plum → violet crypt → magenta mirror
@@ -121,7 +136,8 @@ plist tail fields (`k101`, `k156`, `kI*`) are copied token-for-token from a real
 in-game 2.209 export, then channel RGBs are retuned and channels
 1015–1028 appended in the game's own entry format (1015–1018 blending
 glow, 1019 slate, 1020 far silhouette, 1021 legacy fill, 1022–1025 solid
-accents, 1026 foreground dark, 1028 ridge, 1029 steel block tint). Object IDs, trigger keys and
+accents, 1026 foreground dark, 1028 ridge, 1029 steel block tint,
+1030 custom-background deep mass; 1031 defined/reserved). Object IDs, trigger keys and
 easing enums were verified against the published GD object schema
 (GD Info Explorer data, as bundled by the `gdlvl.js` project) and the GD Docs
 level resource; mirror/dual behaviour follows the GD Wiki (Portals) and the
@@ -154,12 +170,12 @@ Verified programmatically (generator assertions + standalone validator +
 a third-party .gdlvl round-trip):
 
 - [x] Container decodes: outer base64url→gzip→plist, inner `k4`→gzip→level string;
-      re-encoding round-trips identical level data; `k48` == object count (2,040).
+      re-encoding round-trips identical level data; `k48` == object count (3,231).
 - [x] Every object's keys exist in its class schema (0 violations in two
       independent validators); no duplicate keys or duplicated solid objects.
 - [x] All colour channels referenced by objects/triggers are defined in `kS38`.
-- [x] Every Move trigger target group (1–4 planet bob, 6 ship/UFO lamps,
-      7 ball lamps, 8 foreground rocks + lock, 11 sky parallax lock) exists
+- [x] Every Move trigger target group (1–4 planet bob,
+      8 foreground rocks + lock, 11 sky parallax lock) exists
       and contains **decoration only** — animated/parallax triggers can
       never move gameplay objects (dual lanes and mirror section included:
       they carry no groups). No Rotate triggers are emitted (they would
@@ -204,6 +220,27 @@ a third-party .gdlvl round-trip):
       mirror, G finale at 2×) and the **ball stretch** (D). Ship/UFO flight
       is covered by the static clearance audit, not simulated (thrust
       curves). The sim is a model, not the game — see caveats below.
+- [x] **Decoration rebuild from video tutorials (v7):** techniques taken
+      from iLogistics' YouTube glow tutorials ("How to build a Glow Styled
+      Demon Level", "Feature Worthy GLOW Style Tutorial", "EASY GLOW Style
+      Tutorial" — transcripts read in full) and the GD Creator School
+      detail/gradient/background guides, then applied to every decoration
+      system and verified by re-rendering all crops. Changes: chain+diamond
+      lamps replaced by anchored glow-orb lanterns everywhere (corridors,
+      arches, gates, pylons, beacons, dual mid-lane); flat tower slabs
+      rebuilt as layered structures (offset 3D silhouette, recessed panel,
+      window grids, stepped caps, antenna beacons, AO base pools);
+      corridor back walls paneled (seams/rivets/junction shadows);
+      palette-tinted custom-background masses; subordinate ground filler;
+      crescent-shaded planets; pillar halo outlines; gentle glow-channel
+      pulses. Render QA caught and removed two failed experiments
+      (full-strength wall light-wash slabs, hard-edged veil diamonds) and
+      one renderer bug (vector shape sprites were inset, shrinking scaled
+      shapes in renders — fixed in `tools/render_level.py`; the level data
+      itself was verified flush-correct against the generator math).
+      Gameplay solids/portals/spikes are byte-identical in placement to
+      v6: the physics sim tick counts are unchanged. Object count grows
+      2,040 → 3,231 (decoration + pulse triggers only).
 
 **Not verified — needs in-game playtesting in GD 2.209+ (read before publishing):**
 
@@ -231,7 +268,7 @@ a third-party .gdlvl round-trip):
 - [ ] Music sync: section/palette changes sit on phrase boundaries for a
       140 BPM track, but the shipped song slot (official track 1) was not
       aligned beat-by-beat. Nudge triggers in the editor to your track.
-- [ ] Performance on low-end devices (2,040 objects is moderate; pulsing/
+- [ ] Performance on low-end devices (3,231 objects is moderate; pulsing/
       glow decoration is the main cost).
 - [ ] Screenshot every section in-game at play zoom and compare against
       `renders/` (atlas renders approximate GD: pulsing animation, text and
@@ -250,5 +287,5 @@ a third-party .gdlvl round-trip):
 | `tools/validate_level.py` | Standalone validator/auditor for the shipped file. |
 | `tools/test_gameplay.py` | Hitbox-form audit + BFS physics autoplayer (240 Hz GD constants). |
 | `tools/render_level.py` | Real-sprite PNG renderer (GD UHD atlases) for visual QA. |
-| `renders/` | Atlas-rendered section crops used for the visual audits (v6 current). |
+| `renders/` | Atlas-rendered section crops used for the visual audits (v7 current). |
 | `level_string.txt` | Decoded inner level string (k4 content). |

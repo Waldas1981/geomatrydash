@@ -122,6 +122,8 @@ CH_SOLID_VIOLET = 1025
 CH_FG_DARK = 1026         # foreground shadow slabs
 CH_RIDGE = 1028           # mountain ridge silhouette (between sky and far towers)
 CH_BLOCK = 1029           # steel-blue tint for normal squared blocks (soft frame vs stark white)
+CH_BGDEEP = 1030          # custom-background masses, darker than BG (palette-driven)
+CH_BGVEIL = 1031          # custom-background masses, lighter than BG (palette-driven)
 ACCENT_SOLID = {CH_GLOW_CYAN: CH_SOLID_CYAN, CH_GLOW_ROSE: CH_SOLID_ROSE,
                 CH_GLOW_AMBER: CH_SOLID_AMBER, CH_GLOW_VIOLET: CH_SOLID_VIOLET}
 
@@ -216,6 +218,8 @@ INITIAL_CHANNELS = {
     CH_FG_DARK: (12, 14, 32, 1, 0),
     CH_RIDGE: (33, 37, 90, "0.9", 0),
     CH_BLOCK: (148, 163, 205, 1, 0),
+    CH_BGDEEP: (28, 32, 81, 1, 0),
+    CH_BGVEIL: (61, 69, 158, 1, 0),
 }
 
 def build_header():
@@ -418,6 +422,12 @@ class Builder:
         for ch in (CH_BG, CH_BG_A, CH_BG_B):
             self.color_trigger(col, ch, bg, dur)
         self.color_trigger(col, CH_GROUND, ground, dur)
+        # custom-background mass channels derive from the section BG so the
+        # huge soft shapes always read as atmospheric depth, never clash
+        deep = tuple(max(0, int(v * 0.74)) for v in bg)
+        veil = tuple(min(255, int(v * 1.18) + 6) for v in bg)
+        self.color_trigger(col, CH_BGDEEP, deep, dur)
+        self.color_trigger(col, CH_BGVEIL, veil, dur)
         # ground LINE brighter than the ground body (contrast guide / readability)
         line = tuple(min(255, int(v * 1.8) + 14) for v in ground)
         self.color_trigger(col, CH_LINE, line, dur)
@@ -458,22 +468,14 @@ class Builder:
             self.portal(oid, col, r, kind)
 
     def mirror_pylon(self, col, row_lo, row_hi, chan):
-        """Alien mirrored pair, ANCHORED: a flipped chain stands on the
-        floor carrying the lower crystal; a chain hangs from the corridor
-        ceiling carrying the upper crystal (decoration only)."""
-        solid = ACCENT_SOLID.get(chan, chan)
-        self.deco(CHAIN_TALL, col, row_lo - 0.53, chan=CH_OBJECT, scalex=0.8,
-                  scaley=0.9, flipy=True, zlayer=-1, zorder=1)
-        self.deco(PULSE_DIAMOND, col, row_lo, chan=solid, scale=0.85, rot=90,
+        """Alien mirrored pair, ANCHORED glow-orb lanterns: a floor
+        lantern on a short stem and a ceiling lantern hanging on a
+        stub from the corridor ceiling (decoration only)."""
+        self.lamp(col, row_lo, chan, mount="stand", stub_len=0.3,
                   zlayer=-1, zorder=2)
-        self.deco(PULSE_FILL, col, row_lo, chan=chan, scale=0.32,
-                  zlayer=-1, zorder=3)
-        self.deco(CHAIN_TALL, col, row_hi + 0.53, chan=CH_OBJECT, scalex=0.8,
-                  scaley=0.9, zlayer=-1, zorder=1)
-        self.deco(PULSE_DIAMOND, col, row_hi, chan=solid, scale=0.85, rot=90,
+        self.lamp(col, row_hi, chan, mount="hang",
+                  stub_len=max(0.3, 8.5 - row_hi - 0.22),
                   zlayer=-1, zorder=2)
-        self.deco(PULSE_FILL, col, row_hi, chan=chan, scale=0.32,
-                  zlayer=-1, zorder=3)
 
     def ceiling(self, c0, c1, row, chan, fixture_every=6):
         cells = [(c, row) for c in range(c0, c1 + 1)]
@@ -481,6 +483,48 @@ class Builder:
                     if (c - c0) % fixture_every == 0}
         self.solid_set(cells, fixtures, chan,
                        facing=("up" if row == 0 else "down"))
+
+    def lamp(self, col, row, chan_glow, mount="hang", stub_len=0.6,
+             groups=(), zlayer=-1, zorder=2):
+        """Glow-orb lantern (YouTube glow-tutorial style): short anchored
+        stub + hot solid core disc + additive glow halo. Replaces the old
+        chain-hung diamond lamps - literal connected primitive shapes
+        reading as cartoony. mount='hang': stub rises from the orb to
+        the anchor above; mount='stand': stub drops from the orb toward
+        the anchor below (stub_len = anchor distance)."""
+        solid = ACCENT_SOLID.get(chan_glow, chan_glow)
+        if mount == "hang":
+            sy = row + stub_len / 2 + 0.22
+        else:
+            sy = row - stub_len / 2 - 0.22
+        self.deco(PULSE_SQUARE, col, sy, chan=CH_FG_DARK, scalex=0.15,
+                  scaley=stub_len, groups=groups, zlayer=zlayer,
+                  zorder=zorder - 1)
+        self.deco(GRAD_LARGE, col, row, chan=chan_glow, scale=1.3,
+                  groups=groups, zlayer=zlayer, zorder=zorder + 1)
+        self.deco(DISC, col, row, chan=solid, scale=0.55,
+                  groups=groups, zlayer=zlayer, zorder=zorder)
+
+    def wall_detail(self, c0, c1, h, chan_glow):
+        """Corridor back-wall detailing behind gameplay (z -3/-2):
+        vertical panel seams with steel rivets, soft junction shadow
+        strips along floor/ceiling (ambient occlusion), and faint
+        additive light washes. h = corridor interior height in rows
+        (floor top to ceiling bottom). Non-solid decoration only."""
+        for c in range(c0, c1 + 1, 4):
+            self.deco(PULSE_SQUARE, c, h / 2 - 0.5, chan=CH_FG_DARK,
+                      scalex=0.14, scaley=h, zlayer=-3, zorder=1)
+            for ry in (0.7, h - 1.7):
+                self.deco(PULSE_SQUARE, c + 0.45, ry, chan=CH_BLOCK,
+                          scale=0.16, zlayer=-3, zorder=2)
+        for c in range(c0 + 4, c1, 24):
+            self.deco(PULSE_SQUARE, c + 8, 0.22, chan=CH_FG_DARK,
+                      scalex=20, scaley=0.45, zlayer=-2, zorder=1)
+            self.deco(PULSE_SQUARE, c + 8, h - 0.72, chan=CH_FG_DARK,
+                      scalex=20, scaley=0.45, zlayer=-2, zorder=1)
+        # (light-wash gradients were tried here and removed after render
+        # QA: full-strength additive slabs read as cartoony rectangles.
+        # The seams/rivets/junction shadows carry the wall detail.)
 
     # ---- decorative systems -------------------------------------------------
     def skyline(self, c0, c1, accent, accent2):
@@ -510,8 +554,15 @@ class Builder:
             py = 13.5 - (j % 2)
             pg = (1 + ((c // 95) % 4), 11)  # bob groups 1-4 + sky parallax 11
             self.deco(DISC, c, py, chan=CH_SLATE, scale=3.0, groups=pg, zlayer=-4, zorder=1)
+            # crescent shading: a sky-coloured disc bites into the planet
+            # edge (partial-masking trick from the detail-objects guide)
+            self.deco(DISC, c + 0.55, py - 0.3, chan=CH_BG_A, scale=2.55,
+                      groups=pg, zlayer=-4, zorder=2)
             self.deco(RING_DISC, c, py, chan=solid2, scalex=5.0, scaley=1.15,
-                      rot=-12, groups=pg, zlayer=-4, zorder=2)
+                      rot=-12, groups=pg, zlayer=-4, zorder=3)
+            for si, (sx, sy) in enumerate(((c - 3.4, py + 1.2), (c + 3.2, py - 1.4), (c + 1.8, py + 2.2))):
+                self.deco(PULSE_STAR, sx, sy, chan=CH_OBJECT, scale=0.22,
+                          groups=pg, zlayer=-4, zorder=3)
             self.deco(DISC, c + 14, py + 1.5, chan=CH_BGFAR, scale=0.9,
                       groups=pg, zlayer=-4, zorder=1)
         # FADING CLOUDS: dark soft silhouettes along the top edge
@@ -525,39 +576,76 @@ class Builder:
                 continue
             self.deco(DISC, c, 11.5 + (j % 3) * 0.8, chan=CH_BGFAR,
                       scale=0.8 + (j % 3) * 0.3, groups=(11,), zlayer=-4, zorder=1)
+        # CUSTOM BACKGROUND masses (glow-tutorial technique): enormous
+        # overlapping LOW-CONTRAST shapes on the deepest layer (z -6),
+        # palette-tinted (1030 deep / 1031 veil) so they shift value
+        # with each section sky - the backdrop is tonal masses and
+        # atmospheric perspective, never one flat colour.
+        for j, c in enumerate(range(c0 + 10, c1, 44)):
+            sy = [9, 7, 10, 8][j % 4]
+            self.deco(PULSE_TRI, c, sy / 2 - 0.5, chan=CH_BGDEEP,
+                      scalex=30, scaley=sy, zlayer=-6, zorder=1)
+        # (lighter "veil" diamonds were tried here and removed after
+        # render QA: hard-edged rotated squares read as graphic shapes
+        # against the sky. The deep tonal masses carry the backdrop.)
         # MOUNTAIN RIDGE (group 13): overlapping crystal peaks anchored on
         # the ground line, value between sky and far towers
         for j, c in enumerate(range(c0 + 6, c1, 24)):
             sy = [6.5, 4.5, 8.0, 5.5][j % 4]
             self.deco(PULSE_TRI, c, sy / 2 - 0.5, chan=CH_RIDGE, scalex=13,
                       scaley=sy, groups=(13,), zlayer=-4, zorder=1)
-        # FAR SILHOUETTE towers: anchored rows on the ground line, lit
-        # windows, chain antenna beacons on alternating towers
+        # FAR SILHOUETTE towers (tutorial block-design layering): dark
+        # 3D offset silhouette behind, main body, recessed front panel,
+        # lit window grid, stepped cap + antenna rod + glow-orb beacon,
+        # ambient-occlusion pool at the base - structured, not slabs.
         heights = [7, 11, 9, 13, 10, 12]
         for idx, c in enumerate(range(c0 + 2, c1 - 3, 16)):
             h = heights[idx % len(heights)]
             w = 5 + (idx % 2) * 2
             cx = c + w / 2
+            self.deco(PULSE_SQUARE, cx + 0.5, h / 2 - 0.65, chan=CH_FG_DARK,
+                      scalex=w + 0.7, scaley=h, groups=(12,), zlayer=-4, zorder=1)
             self.deco(PULSE_SQUARE, cx, h / 2 - 0.5, chan=CH_BGFAR,
                       scalex=w, scaley=h, groups=(12,), zlayer=-4, zorder=2)
-            for wy in (1.5, 3.5, 5.5, 7.5):
-                if wy < h - 0.5 and (idx + int(wy)) % 2 == 0:
-                    self.deco(PULSE_SQUARE, cx, wy, chan=accent2, scale=0.32,
-                              groups=(12,), zlayer=-3, zorder=2)
+            self.deco(PULSE_SQUARE, cx - 0.3, h / 2 - 0.4, chan=CH_SLATE,
+                      scalex=w - 1.6, scaley=h - 1.4, groups=(12,), zlayer=-4, zorder=3)
+            for wi, wx in enumerate((cx - w / 4, cx + w / 4)):
+                for wyi in range(5):
+                    wy = 1.6 + wyi * 1.7
+                    if wy > h - 1.2 or (idx * 3 + wi * 7 + wyi * 5) % 3 == 0:
+                        continue
+                    self.deco(PULSE_SQUARE, wx, wy,
+                              chan=accent2 if (wi + wyi) % 3 else accent,
+                              scale=0.3, groups=(12,), zlayer=-3, zorder=4)
+            self.deco(PULSE_SQUARE, cx, h - 0.35, chan=CH_BGFAR,
+                      scalex=w - 2.2, scaley=0.8, groups=(12,), zlayer=-4, zorder=2)
             if idx % 2 == 0:
-                self.deco(CHAIN_TALL, cx, h + 1.1, chan=CH_OBJECT, scalex=0.8,
-                          scaley=1.1, groups=(12,), zlayer=-3, zorder=2)
-                self.deco(PULSE_DIAMOND, cx, h + 2.1, chan=accent, scale=0.5,
+                self.deco(PULSE_SQUARE, cx, h + 0.75, chan=CH_FG_DARK,
+                          scalex=0.14, scaley=1.5, groups=(12,), zlayer=-3, zorder=2)
+                self.deco(GRAD_LARGE, cx, h + 1.95, chan=accent, scale=0.95,
+                          groups=(12,), zlayer=-3, zorder=4)
+                self.deco(DISC, cx, h + 1.95, chan=solid, scale=0.3,
                           groups=(12,), zlayer=-3, zorder=3)
-        # MID towers: narrower, solid slate, crystal tip + lit window
+            self.deco(GRAD_SMALL_CORNER, cx, 0.6, chan=CH_FG_DARK,
+                      scalex=w + 2.5, scaley=2.2, flipx=(idx % 2 == 0),
+                      groups=(12,), zlayer=-3, zorder=1)
+        # MID towers: narrower slate structures with a lit edge strip
+        # (lighting detail), glow-orb finial resting on top, lit windows
         for j, c in enumerate(range(c0 + 9, c1, 29)):
             h = [5, 7, 6, 8][j % 4]
             self.deco(PULSE_SQUARE, c + 1, h / 2 - 0.5, chan=CH_SLATE,
                       scalex=2, scaley=h, groups=(14,), zlayer=-2, zorder=1)
-            self.deco(PULSE_DIAMOND, c + 1, h + 0.3, chan=solid, scale=0.85,
-                      rot=90, groups=(14,), zlayer=-2, zorder=2)
+            self.deco(PULSE_SQUARE, c + 0.15, h / 2 - 0.5, chan=CH_BLOCKFILL,
+                      scalex=0.22, scaley=h - 0.8, groups=(14,), zlayer=-2, zorder=2)
+            self.deco(GRAD_LARGE, c + 1, h - 0.45, chan=accent, scale=1.05,
+                      groups=(14,), zlayer=-2, zorder=3)
+            self.deco(DISC, c + 1, h - 0.45, chan=solid, scale=0.4,
+                      groups=(14,), zlayer=-2, zorder=2)
             self.deco(PULSE_SQUARE, c + 1, h - 1, chan=accent2, scale=0.3,
                       groups=(14,), zlayer=-2, zorder=2)
+            if h >= 7:
+                self.deco(PULSE_SQUARE, c + 1, h - 2.6, chan=accent, scale=0.26,
+                          groups=(14,), zlayer=-2, zorder=2)
         # ARCHES: grounded pillars + connecting beam + chain-hung lamp
         for c in range(c0 + 22, c1 - 12, 58):
             self.deco(PULSE_SQUARE, c, 3, chan=CH_SLATE, scalex=1.2, scaley=7,
@@ -566,12 +654,12 @@ class Builder:
                       scaley=7, groups=(14,), zlayer=-2, zorder=1)
             self.deco(PULSE_SQUARE, c + 5.5, 6.8, chan=CH_SLATE, scalex=13,
                       scaley=1, groups=(14,), zlayer=-2, zorder=1)
-            self.deco(CHAIN_TALL, c + 5.5, 5.2, chan=CH_OBJECT, scalex=0.8,
-                      scaley=1.3, groups=(14,), zlayer=-2, zorder=2)
-            self.deco(PULSE_DIAMOND, c + 5.5, 3.9, chan=accent, scale=0.85,
+            self.lamp(c + 5.5, 5.5, accent, mount="hang", stub_len=0.5,
                       groups=(14,), zlayer=-2, zorder=3)
-            self.deco(PULSE_FILL, c + 5.5, 3.9, chan=accent2, scale=0.35,
-                      groups=(14,), zlayer=-2, zorder=4)
+            # soft light pool spilling from the lamp onto the ground gap
+            self.deco(GRAD_SMALL_CORNER, c + 5.5, 0.7, chan=accent,
+                      scalex=7, scaley=2.6, flipx=True, groups=(14,),
+                      zlayer=-2, zorder=2)
         # GROUND CRYSTALS in free gaps (anchored, half-buried diamonds)
         for j, c in enumerate(range(c0 + 5, c1, 11)):
             if any((c + k) in self.occupied_ground for k in (-1, 0, 1)):
@@ -599,35 +687,50 @@ class Builder:
 
 
     def ground_sparkles(self, c0, c1, chan):
+        """Ground filler in obstacle-free gaps (tutorial ground-spike
+        concept, kept clearly subordinate): low dark deco triangles at
+        the ground line BEHIND gameplay, steel speckles as ground
+        texture, and rare small accent crystals with a soft light pool.
+        Requires +-2 cols clearance from any gameplay occupancy."""
         solid = ACCENT_SOLID.get(chan, chan)
+        occ = self.occupied_ground
+        def free(c):
+            return all((c + k) not in occ for k in (-2, -1, 0, 1, 2))
         for j, c in enumerate(range(c0 + 2, c1 + 1, 8)):
-            if c in self.occupied_ground or (c - 1) in self.occupied_ground or (c + 1) in self.occupied_ground:
+            if not free(c):
                 continue
-            self.deco(PULSE_DIAMOND, c, 0, chan=CH_SLATE, scale=0.8, rot=90,
-                      zlayer=-1, zorder=1)
+            self.deco(PULSE_TRI, c, 0.3, chan=CH_FG_DARK, scalex=0.9,
+                      scaley=0.9, zlayer=-1, zorder=1)
+            for k in (-1.5, 2.0):
+                if free(int(c + k)):
+                    self.deco(PULSE_SQUARE, c + k, 0.62, chan=CH_BLOCK,
+                              scale=0.22, zlayer=-1, zorder=1)
             if j % 3 == 0:
-                self.deco(PULSE_DIAMOND, c, 0.8, chan=solid, scale=0.38,
+                self.deco(PULSE_DIAMOND, c, 0.1, chan=CH_SLATE, scale=0.6,
+                          rot=90, zlayer=-1, zorder=1)
+                self.deco(PULSE_DIAMOND, c, 0.55, chan=solid, scale=0.3,
                           rot=90, zlayer=-1, zorder=2)
+                self.deco(GRAD_SMALL_CORNER, c, 0.5, chan=chan, scalex=3.2,
+                          scaley=1.6, flipx=True, zlayer=-1, zorder=1)
 
 
     def gate_deco(self, col, chan):
         """Non-solid archway dressing a ground-level portal: two anchored
-        pillars + connecting beam + crystal caps + a chain-hung lamp in
-        the opening (all connected, nothing floating)."""
-        solid = ACCENT_SOLID.get(chan, chan)
+        pillars + connecting beam + glow-orb caps resting on the pillars
+        + a hanging glow-orb lamp in the opening (all anchored)."""
         self.deco(PULSE_SQUARE, col - 3, 2.5, chan=CH_SLATE, scalex=0.9, scaley=6,
                   zlayer=-1, zorder=1)
         self.deco(PULSE_SQUARE, col + 3, 2.5, chan=CH_SLATE, scalex=0.9, scaley=6,
                   zlayer=-1, zorder=1)
         self.deco(PULSE_SQUARE, col, 5.8, chan=CH_SLATE, scalex=7.5, scaley=0.9,
                   zlayer=-1, zorder=1)
-        self.deco(PULSE_DIAMOND, col - 3, 6.2, chan=solid, scale=0.9, rot=90,
-                  zlayer=-1, zorder=2)
-        self.deco(PULSE_DIAMOND, col + 3, 6.2, chan=solid, scale=0.9, rot=90,
-                  zlayer=-1, zorder=2)
-        self.deco(CHAIN_TALL, col, 4.6, chan=CH_OBJECT, scalex=0.8, scaley=1.0,
-                  zlayer=-1, zorder=2)
-        self.deco(PULSE_DIAMOND, col, 3.6, chan=chan, scale=0.8,
+        # pillar edge highlights (lighting detail) + orb caps on stems
+        for dc in (-3, 3):
+            self.deco(PULSE_SQUARE, col + dc - 0.32, 2.5, chan=CH_BLOCKFILL,
+                      scalex=0.16, scaley=5.2, zlayer=-1, zorder=2)
+            self.lamp(col + dc, 5.95, chan, mount="stand", stub_len=0.3,
+                      zlayer=-1, zorder=2)
+        self.lamp(col, 4.7, chan, mount="hang", stub_len=0.45,
                   zlayer=-1, zorder=3)
 
 
@@ -644,13 +747,19 @@ def build():
     b = Builder()
 
     def pillar(col, side, h, ceil_row, chan):
-        """Ship/UFO corridor pillar as a 1-wide connected block set:
-        pillar-top variant (212) with solid-accent frame on the
-        player-facing tip, pillar variant (213) body. Same solid cells."""
+        """Ship/UFO corridor pillar: 1-wide squared-block set, accent
+        frame on the player-facing tip, plus a faint additive halo
+        BEHIND the pillar (glow-tutorial outlining) so the silhouette
+        separates from the corridor wall. Halo pulses with the glow
+        channel. Decoration only - pillar cells unchanged."""
         if side == "F":
+            b.deco(GRAD_MED, col, (h - 1) / 2, chan=chan, scalex=1.55,
+                   scaley=h + 0.8, zlayer=-2, zorder=1)
             cells = [(col, r) for r in range(h)]
             b.solid_set(cells, {(col, h - 1)}, chan, facing="up")
         else:
+            b.deco(GRAD_MED, col, ceil_row - (h + 1) / 2, chan=chan, scalex=1.55,
+                   scaley=h + 0.8, flipy=True, zlayer=-2, zorder=1)
             cells = [(col, r) for r in range(ceil_row - h, ceil_row)]
             b.solid_set(cells, {(col, ceil_row - h)}, chan, facing="down")
         b.audit.append(("ship/ufo", "%s%d" % (side, h), col))
@@ -802,16 +911,13 @@ def build():
                scale=0.9 + (j % 2) * 0.4, zlayer=-3, zorder=1)
         b.deco(PULSE_STAR, col + 8, 11.2 + (j % 2) * 0.8, chan=CH_OBJECT,
                scale=0.45, zlayer=-3, zorder=1)
-    # mid-lane dressing between the stacked lanes: chains anchored to the
-    # ceiling lane (top) and floor lane (bottom), offset from spike groups
+    # mid-lane dressing between the stacked lanes: glow-orb lanterns
+    # hanging from the ceiling lane (top) and standing on the floor
+    # lane (bottom), offset from spike groups
     for col in range(786, 860, 10):
-        b.deco(CHAIN_TALL, col, 6.2, chan=CH_OBJECT, scalex=0.8, scaley=1.1,
-               zlayer=-2, zorder=1)
-        b.deco(PULSE_DIAMOND, col, 5.2, chan=CH_SOLID_VIOLET, scale=0.65, rot=90,
+        b.lamp(col, 6.4, CH_GLOW_VIOLET, mount="hang", stub_len=0.7,
                zlayer=-2, zorder=2)
-        b.deco(CHAIN_TALL, col, 1.55, chan=CH_OBJECT, scalex=0.8, scaley=0.9,
-               flipy=True, zlayer=-2, zorder=1)
-        b.deco(PULSE_DIAMOND, col, 2.45, chan=CH_SOLID_CYAN, scale=0.65, rot=90,
+        b.lamp(col, 1.15, CH_GLOW_CYAN, mount="stand", stub_len=0.4,
                zlayer=-2, zorder=2)
 
     # ---------- SECTION F: Umbral Drift (UFO, TIGHT) ----------
@@ -866,47 +972,40 @@ def build():
     b.ground_sparkles(296, 436, CH_GLOW_ROSE)
     b.ground_sparkles(640, 760, CH_GLOW_CYAN)
     b.ground_sparkles(1010, end_wall - 10, CH_GLOW_AMBER)
-    # floor lights: small pulsing squares resting on the ground line in open gaps
+    # floor lights: tiny glow orbs resting on the ground line in open gaps
     for (r0, r1, ch) in [(8, 176, CH_GLOW_CYAN), (296, 436, CH_GLOW_ROSE),
                          (640, 760, CH_GLOW_CYAN), (1010, end_wall - 10, CH_GLOW_AMBER)]:
         for c in range(r0 + 5, r1 + 1, 10):
             if c in b.occupied_ground or (c - 1) in b.occupied_ground or (c + 1) in b.occupied_ground:
                 continue
-            b.deco(PULSE_DIAMOND, c, 0, chan=ACCENT_SOLID.get(ch, ch), scale=0.55,
-                   rot=90, zlayer=-1, zorder=1)
-    # corridor dressing: lanterns HANGING from corridor ceilings on rods
-    # (anchored, behind the flight path) - no more floating shapes mid-air
-    for c in range(187, 291, 11):         # ship nave (ceiling row 9): chain lamps
-        b.deco(CHAIN_TALL, c, 7.8, chan=CH_OBJECT, scalex=0.8, scaley=1.4,
-               zlayer=-1, zorder=1)
-        b.deco(PULSE_DIAMOND, c, 6.2, chan=CH_GLOW_ROSE, scale=0.7,
-               groups=(6,), zlayer=-1, zorder=2)
-    for c in range(448, 490, 9):          # upside-down ceiling run (ceiling row 8)
-        b.deco(CHAIN_TALL, c, 6.8, chan=CH_OBJECT, scalex=0.8, scaley=1.1,
-               zlayer=-1, zorder=1)
-        b.deco(PULSE_DIAMOND, c, 5.6, chan=CH_SOLID_VIOLET, scale=0.6, rot=90,
-               zlayer=-1, zorder=2)
-    for idx, c in enumerate(range(537, 632, 10)):  # ball crypt: alternating anchors
-        if idx % 2 == 0:                  # hangs from ceiling row 7 on a chain
-            b.deco(CHAIN_TALL, c, 5.9, chan=CH_OBJECT, scalex=0.8, scaley=1.2,
-                   zlayer=-1, zorder=1)
-            b.deco(PULSE_DIAMOND, c, 4.9, chan=CH_SOLID_VIOLET, scale=0.6, rot=90,
-                   groups=(7,), zlayer=-1, zorder=2)
-        else:                             # stands on the floor (flipped chain)
-            b.deco(CHAIN_TALL, c, 1.1, chan=CH_OBJECT, scalex=0.8, scaley=1.2,
-                   flipy=True, zlayer=-1, zorder=1)
-            b.deco(PULSE_DIAMOND, c, 2.1, chan=CH_SOLID_CYAN, scale=0.6, rot=90,
+            b.deco(GRAD_LARGE, c, 0.75, chan=ch, scale=0.9,
                    zlayer=-1, zorder=2)
+            b.deco(DISC, c, 0.75, chan=ACCENT_SOLID.get(ch, ch), scale=0.3,
+                   zlayer=-1, zorder=1)
+    # corridor dressing (tutorial style): paneled back walls (seams,
+    # rivets, junction shadows, light washes) + anchored glow-orb
+    # lanterns on short stubs - no chains, no diamond shapes.
+    b.wall_detail(180, 292, 9, CH_GLOW_ROSE)         # ship nave (ceiling row 9)
+    for c in range(187, 291, 11):
+        b.lamp(c, 7.6, CH_GLOW_ROSE, mount="hang", stub_len=0.55)
+    b.wall_detail(436, 492, 8, CH_GLOW_VIOLET)       # ceiling run (ceiling row 8)
+    for c in range(448, 490, 9):
+        b.lamp(c, 6.6, CH_GLOW_VIOLET, mount="hang", stub_len=0.85)
+    b.wall_detail(534, 633, 7, CH_GLOW_VIOLET)       # ball crypt (ceiling row 7)
+    for idx, c in enumerate(range(537, 632, 10)):    # alternating ceiling/floor lanterns
+        if idx % 2 == 0:
+            b.lamp(c, 5.7, CH_GLOW_VIOLET, mount="hang", stub_len=0.45)
+        else:
+            b.lamp(c, 1.15, CH_GLOW_CYAN, mount="stand", stub_len=0.4)
+    b.wall_detail(768, 874, 8, CH_GLOW_ROSE)         # dual lanes (ceiling row 8)
     for c in range(646, 756, 7):          # mirror cube: ground crystals in free gaps
         if c in b.occupied_ground or (c - 1) in b.occupied_ground or (c + 1) in b.occupied_ground:
             continue
         b.deco(PULSE_DIAMOND, c, 0, chan=CH_SOLID_CYAN, scale=0.7, rot=90,
                zlayer=-1, zorder=1)
-    for c in range(887, 984, 11):         # UFO drift (ceiling row 8): chain lamps
-        b.deco(CHAIN_TALL, c, 6.8, chan=CH_OBJECT, scalex=0.8, scaley=1.3,
-               zlayer=-1, zorder=1)
-        b.deco(PULSE_DIAMOND, c, 5.6, chan=CH_GLOW_ROSE, scale=0.7,
-               groups=(6,), zlayer=-1, zorder=2)
+    b.wall_detail(880, 982, 8, CH_GLOW_ROSE)         # UFO drift (ceiling row 8)
+    for c in range(887, 984, 11):
+        b.lamp(c, 6.6, CH_GLOW_ROSE, mount="hang", stub_len=0.85)
     # entrance arch dressing (anchored pillars + crown, cols 3-15 runway-safe)
     b.deco(PULSE_SQUARE, 5, 2.5, chan=CH_SLATE, scalex=0.8, scaley=6, zlayer=-1, zorder=1)
     b.deco(PULSE_SQUARE, 13, 2.5, chan=CH_SLATE, scalex=0.8, scaley=6, zlayer=-1, zorder=1)
@@ -966,10 +1065,32 @@ def build():
     #  objects around the trigger point, which would fling sky decor.)
     for i, col in enumerate(range(130, 1200, 130)):
         b.move_trigger(col, 8, dx=(-60 if i % 2 == 0 else 60), dur=3.0, easing=13)
-    for i, col in enumerate(range(200, 285, 22)):
-        b.move_trigger(col, 6, dy=30 if i % 2 == 0 else -30, dur=1.5, easing=13)
-    b.move_trigger(560, 7, dy=30, dur=1.5, easing=13)
-    b.move_trigger(605, 7, dy=-30, dur=1.5, easing=13)
+    # Glow pulses (tutorial beat pulses, kept gentle): slow breathing
+    # on the four additive glow channels - one channel at a time on a
+    # rotating cadence, alternating brightened/dimmed around the
+    # section base colour from the palette script above (+20%/-18%).
+    # Replaces the old lamp bob triggers (groups 6/7 retired with the
+    # chain-lamp redesign; light now moves via colour, not position).
+    glow_bases = {CH_GLOW_CYAN: (0, 178, 208), CH_GLOW_ROSE: (255, 120, 190),
+                  CH_GLOW_AMBER: (255, 195, 95), CH_GLOW_VIOLET: (165, 120, 255)}
+    glow_script = [(174, CH_GLOW_CYAN, (80, 255, 240)),
+                   (308, CH_GLOW_ROSE, (255, 120, 190)),
+                   (438, CH_GLOW_VIOLET, (170, 120, 255)),
+                   (532, CH_GLOW_CYAN, (150, 110, 255)),
+                   (640, CH_GLOW_CYAN, (80, 255, 200)),
+                   (766, CH_GLOW_ROSE, (140, 255, 170)),
+                   (878, CH_GLOW_ROSE, (120, 255, 190)),
+                   (1006, CH_GLOW_AMBER, (255, 200, 90))]
+    pulse_chans = [CH_GLOW_CYAN, CH_GLOW_ROSE, CH_GLOW_AMBER, CH_GLOW_VIOLET]
+    for step_i, col in enumerate(range(40, 1205, 9)):
+        ch = pulse_chans[step_i % 4]
+        base = glow_bases[ch]
+        for scol, sch, srgb in glow_script:
+            if scol <= col and sch == ch:
+                base = srgb
+        f = 1.20 if (step_i // 4) % 2 == 0 else 0.82
+        rgb = tuple(max(0, min(255, int(v * f))) for v in base)
+        b.color_trigger(col, ch, rgb, dur=0.45)
 
     return b, end_wall
 
@@ -1054,7 +1175,7 @@ def validate(b, header, level_string):
     # 5. header sanity
     if not header.startswith("kS38,"):
         problems.append("header does not start with kS38")
-    for cid in (1000, 1001, 1004, 1009, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1028, 1029):
+    for cid in (1000, 1001, 1004, 1009, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1026, 1028, 1029, 1030, 1031):
         if f"_6_{cid}_" not in header and f"_6_{cid}|" not in header:
             problems.append(f"channel {cid} missing from header")
 
